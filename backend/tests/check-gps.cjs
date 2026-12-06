@@ -1,0 +1,41 @@
+const assert=require('node:assert/strict');
+const {randomUUID}=require('node:crypto');
+const root=require('node:path').resolve(__dirname,'../..');
+require(root+'/node_modules/dotenv').config({path:root+'/backend/.env.test',override:true});
+const url=new URL(process.env.DATABASE_URL);assert.equal(url.pathname,'/transportgo_test');url.hostname='127.0.0.1';process.env.DATABASE_URL=url.toString();process.env.NODE_ENV='test';
+const request=require(root+'/node_modules/supertest');
+const {app}=require(root+'/backend/dist/app');
+const {prisma}=require(root+'/backend/dist/lib/prisma');
+const {createToken}=require(root+'/backend/dist/services/auth.service');
+const users=[];let shipmentId;let checks=0;
+const status=(r,s)=>{assert.equal(r.status,s,JSON.stringify(r.body));checks++;return r.body;};
+(async()=>{try{
+  for(let i=0;i<4;i++)users.push(await prisma.user.create({data:{email:randomUUID()+'@gps.test',passwordHash:'unused',firstName:'Test',lastName:'GPS',phone:'test',role:i%2?'CARRIER':'CLIENT',...(i%2?{carrierProfile:{create:{companyName:'GPS test',licenseNumber:randomUUID(),isVerified:true}}}:{})},include:{carrierProfile:true}}));
+  const tokens=users.map(u=>createToken(u.id));
+  const vehicle=await prisma.vehicle.create({data:{carrierProfileId:users[1].carrierProfile.id,type:'VAN',plateNumber:randomUUID().slice(0,20),capacityKg:1000,volumeM3:10}});
+  const shipment=await prisma.shipment.create({data:{clientId:users[0].id,pickupAddress:'Balbala',dropoffAddress:'Port',pickupDate:new Date(),weightKg:50,volumeM3:1,description:'GPS test',status:'ACCEPTED'}});shipmentId=shipment.id;
+  const quote=await prisma.quote.create({data:{shipmentId,carrierId:users[1].carrierProfile.id,vehicleId:vehicle.id,price:1000,status:'ACCEPTED'}});
+  await prisma.shipment.update({where:{id:shipmentId},data:{acceptedQuoteId:quote.id}});
+  const endpoint='/api/carrier/shipments/'+shipmentId+'/location';const client='/api/shipments/'+shipmentId+'/location';const body={latitude:11.6,longitude:43.1,accuracy:15};
+  const send=(i,data=body)=>request(app).post(endpoint).auth(tokens[i],{type:'bearer'}).send(data);
+  status(await request(app).get(client),401);
+  status(await send(1),409);
+  await prisma.shipment.update({where:{id:shipmentId},data:{status:'IN_TRANSIT'}});
+  status(await send(0),403);status(await send(3),404);status(await send(1,{...body,latitude:91}),400);status(await send(1,{...body,targetId:users[2].id}),400);
+  status(await send(1),200);
+  assert.equal(status(await request(app).get(client).auth(tokens[0],{type:'bearer'}),200).location.latitude,11.6);
+  status(await request(app).get(client).auth(tokens[2],{type:'bearer'}),404);
+  status(await request(app).delete(endpoint).auth(tokens[1],{type:'bearer'}),200);
+  assert.equal(status(await request(app).get(client).auth(tokens[0],{type:'bearer'}),200).location,null);
+  status(await send(1),200);
+  await prisma.shipment.update({where:{id:shipmentId},data:{status:'DELIVERED'}});
+  status(await send(1),409);assert.equal(status(await request(app).get(client).auth(tokens[0],{type:'bearer'}),200).location,null);
+  await prisma.review.create({data:{shipmentId,authorId:users[0].id,targetId:users[1].id,rating:4,comment:'Très bien'}});
+  const reviews=status(await request(app).get('/api/carrier/reviews').auth(tokens[1],{type:'bearer'}),200);assert.equal(reviews.count,1);assert.equal(reviews.average,4);assert.equal(reviews.reviews[0].comment,'Très bien');assert.equal(reviews.reviews[0].author.email,undefined);
+  const other=status(await request(app).get('/api/carrier/reviews').auth(tokens[3],{type:'bearer'}),200);assert.equal(other.count,0);
+  status(await request(app).get('/api/carrier/reviews').auth(tokens[0],{type:'bearer'}),403);
+  console.log(JSON.stringify({passed:true,checks,database:'transportgo_test'}));
+}finally{
+  if(shipmentId){await prisma.shipment.update({where:{id:shipmentId},data:{acceptedQuoteId:null}});await prisma.quote.deleteMany({where:{shipmentId}});await prisma.shipment.delete({where:{id:shipmentId}});}
+  if(users.length)await prisma.user.deleteMany({where:{id:{in:users.map(u=>u.id)}}});await prisma.$disconnect();
+}})().catch(e=>{console.error(e.message);process.exitCode=1;});
