@@ -1,0 +1,49 @@
+{
+  "name": "transportgo",
+  "version": "1.0.0",
+  "private": true,
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "engines": {
+    "node": ">=22.12 <23",
+    "npm": ">=12.2.1 <13"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev --workspace=backend\" \"npm run dev --workspace=frontend\"",
+    "lint": "npm run lint --workspaces",
+    "test": "npm run test --workspaces",
+    "build": "npm run build --workspaces",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test:integration": "npm run test:integration --workspace=backend",
+    "prisma:generate": "npm run prisma:generate --workspace=backend",
+    "prisma:migrate": "npm run prisma:migrate --workspace=backend --",
+    "prisma:deploy": "npm run prisma:deploy --workspace=backend",
+    "prisma:studio": "npm run prisma:studio --workspace=backend",
+    "db:seed": "npm run db:seed --workspace=backend",
+    "db:reset": "npm run db:reset --workspace=backend",
+    "db:test:migrate": "npm run db:test:migrate --workspace=backend",
+    "db:up": "docker compose -f docker-compose.dev.yml up -d --wait",
+    "db:down": "docker compose -f docker-compose.dev.yml down"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.4",
+    "prettier": "^3.9.9"
+  },
+  "overrides": {
+    "body-parser": "^1.20.9",
+    "qs": "^6.17.1",
+    "handlebars": "^4.7.10",
+    "shell-quote": "^1.12.0",
+    "postcss-selector-parser": "^6.1.5"
+  },
+  "allowScripts": {
+    "@prisma/client@6.19.3": true,
+    "@prisma/engines@6.19.3": true,
+    "prisma@6.19.3": true,
+    "esbuild@0.28.2": true
+  },
+  "packageManager": "npm@12.2.1"
+}

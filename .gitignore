@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+!.env.test.example
+.tools/
+playwright-report/
+test-results/
+*.log
+.DS_Store
+
+# Private database backups and source snapshots
+.backups/
+*.dump
