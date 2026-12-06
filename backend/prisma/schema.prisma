@@ -1,0 +1,241 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CLIENT
+  CARRIER
+  ADMIN
+}
+
+enum VehicleType {
+  VAN
+  TRUCK_SMALL
+  TRUCK_MEDIUM
+  TRUCK_LARGE
+  SEMI_TRAILER
+}
+
+enum ShipmentStatus {
+  PENDING
+  QUOTED
+  ACCEPTED
+  IN_TRANSIT
+  DELIVERED
+  CANCELLED
+}
+
+enum QuoteStatus {
+  INVALIDATED
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum Platform {
+  WEB
+  ANDROID
+  IOS
+}
+
+model User {
+  id              String          @id @default(uuid()) @db.Uuid
+  email           String          @unique @db.VarChar(254)
+  passwordHash    String
+  firstName       String          @db.VarChar(100)
+  lastName        String          @db.VarChar(100)
+  phone           String          @db.VarChar(30)
+  role            Role            @default(CLIENT)
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+  carrierProfile  CarrierProfile?
+  shipments       Shipment[]
+  writtenReviews  Review[]        @relation("ReviewAuthor")
+  receivedReviews Review[]        @relation("ReviewTarget")
+  notifications   Notification[]
+  deviceTokens    DeviceToken[]
+  savedAddresses ClientAddress[]
+  clientConnection CarrierClient?
+
+  @@index([role, createdAt])
+}
+
+model CarrierProfile {
+  id            String    @id @default(uuid()) @db.Uuid
+  userId        String    @unique @db.Uuid
+  companyName   String    @db.VarChar(160)
+  licenseNumber String    @db.VarChar(100)
+  isVerified    Boolean   @default(false)
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clientConnections CarrierClient[]
+  directShipments Shipment[]
+  vehicles      Vehicle[]
+  quotes        Quote[]
+
+  @@index([isVerified])
+}
+
+model Vehicle {
+  id               String         @id @default(uuid()) @db.Uuid
+  carrierProfileId String         @db.Uuid
+  type             VehicleType
+  plateNumber      String         @unique @db.VarChar(30)
+  capacityKg       Float
+  volumeM3         Float
+  isActive         Boolean        @default(true)
+  carrierProfile   CarrierProfile @relation(fields: [carrierProfileId], references: [id], onDelete: Cascade)
+  quotes           Quote[]
+
+  @@index([carrierProfileId, isActive])
+}
+
+model Shipment {
+  recipientCarrierId String? @db.Uuid
+  requestCompanyName String? @db.VarChar(160)
+  recipientCarrier CarrierProfile? @relation(fields: [recipientCarrierId], references: [id], onDelete: Restrict)
+  id              String            @id @default(uuid()) @db.Uuid
+  clientId        String            @db.Uuid
+  pickupAddress   String            @db.VarChar(300)
+  pickupLat       Float?
+  pickupLng       Float?
+  dropoffAddress  String            @db.VarChar(300)
+  dropoffLat      Float?
+  dropoffLng      Float?
+  pickupTimeStart String? @db.VarChar(5)
+  pickupTimeEnd String? @db.VarChar(5)
+  cargoPhoto String? @db.Text
+  cancelledByClient Boolean @default(false)
+  pickupDate      DateTime
+  weightKg        Float
+  volumeM3        Float
+  description     String            @db.VarChar(2000)
+  status          ShipmentStatus    @default(PENDING)
+  acceptedQuoteId String?           @unique @db.Uuid
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  client          User              @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  quotes          Quote[]           @relation("ShipmentQuotes")
+  acceptedQuote   Quote?            @relation("AcceptedQuote", fields: [acceptedQuoteId], references: [id], onDelete: Restrict)
+  billing         ShipmentBilling?
+  location        ShipmentLocation?
+  reviews         Review[]
+
+  @@index([clientId, createdAt])
+  @@index([status, pickupDate])
+  @@index([recipientCarrierId, status, pickupDate])
+}
+
+model Quote {
+  id          String         @id @default(uuid()) @db.Uuid
+  shipmentId  String         @db.Uuid
+  carrierId   String         @db.Uuid
+  vehicleId   String         @db.Uuid
+  price       Decimal        @db.Decimal(12, 2)
+  currency    String         @default("DJF") @db.VarChar(3)
+  message     String?        @db.VarChar(2000)
+  status      QuoteStatus    @default(PENDING)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  shipment    Shipment       @relation("ShipmentQuotes", fields: [shipmentId], references: [id], onDelete: Cascade)
+  carrier     CarrierProfile @relation(fields: [carrierId], references: [id], onDelete: Restrict)
+  vehicle     Vehicle        @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  acceptedFor Shipment?      @relation("AcceptedQuote")
+
+  @@unique([shipmentId, carrierId])
+  @@index([carrierId, status])
+  @@index([vehicleId])
+}
+
+model Review {
+  id         String   @id @default(uuid()) @db.Uuid
+  shipmentId String   @db.Uuid
+  authorId   String   @db.Uuid
+  targetId   String   @db.Uuid
+  rating     Int      @db.SmallInt
+  comment    String?  @db.VarChar(2000)
+  createdAt  DateTime @default(now())
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  author     User     @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  target     User     @relation("ReviewTarget", fields: [targetId], references: [id], onDelete: Restrict)
+
+  @@unique([shipmentId, authorId])
+  @@index([targetId, createdAt])
+  @@index([authorId])
+}
+
+model DeviceToken {
+  id       String   @id @default(uuid()) @db.Uuid
+  userId   String   @db.Uuid
+  token    String   @unique @db.VarChar(2048)
+  platform Platform
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model ShipmentLocation {
+  shipmentId String   @id @db.Uuid
+  latitude   Float
+  longitude  Float
+  accuracy   Float
+  updatedAt  DateTime @default(now()) @updatedAt
+  shipment   Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  eventKey  String    @unique @db.VarChar(120)
+  title     String    @db.VarChar(100)
+  message   String    @db.VarChar(1200)
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, readAt])
+}
+
+model ShipmentBilling {
+  shipmentId String @id @db.Uuid
+  companyName String @db.VarChar(160)
+  companyKey String @db.VarChar(160)
+  month String @db.VarChar(7)
+  dueDate DateTime @db.Date
+  paidAt DateTime? @db.Date
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Restrict)
+  @@index([companyKey, month])
+}
+
+model CarrierClient {
+  id String @id @default(uuid()) @db.Uuid
+  carrierProfileId String @db.Uuid
+  email String? @db.VarChar(254)
+  nameKey String? @db.VarChar(160)
+  companyName String @db.VarChar(160)
+  clientId String? @unique @db.Uuid
+  acceptedAt DateTime?
+  createdAt DateTime @default(now())
+  carrierProfile CarrierProfile @relation(fields: [carrierProfileId], references: [id], onDelete: Restrict)
+  client User? @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  @@unique([carrierProfileId, email])
+  @@unique([carrierProfileId, nameKey])
+  @@index([email])
+}
+
+model ClientAddress {
+  id String @id @default(uuid()) @db.Uuid
+  userId String @db.Uuid
+  label String @db.VarChar(80)
+  address String @db.VarChar(300)
+  createdAt DateTime @default(now())
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([userId, label])
+}
